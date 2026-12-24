@@ -60,7 +60,6 @@ async function prerender() {
     const metaMatches = appHtml.match(/<meta\s+[^>]+>/gi) || [];
     const canonicalMatch = appHtml.match(/<link\s+[^>]*rel=["']canonical["'][^>]*>/i);
     const preloadMatches = appHtml.match(/<link\s+[^>]*rel=["']preload["'][^>]*>/gi) || [];
-    const schemaMatches = appHtml.match(/<script type=["']application\/ld\+json["']>[\s\S]*?<\/script>/gi) || [];
 
     // Strip extracted head tags and preloads from the body DOM
     let bodyDom = appHtml;
@@ -68,7 +67,9 @@ async function prerender() {
     if (canonicalMatch) bodyDom = bodyDom.replace(canonicalMatch[0], "");
     for (const m of metaMatches) bodyDom = bodyDom.replace(m, "");
     for (const p of preloadMatches) bodyDom = bodyDom.replace(p, "");
-    for (const s of schemaMatches) bodyDom = bodyDom.replace(s, "");
+    // Keep route JSON-LD in the rendered React tree. Moving it into the
+    // template head breaks its hydration position and can leave duplicate
+    // or stale route schemas when the client renders or navigates.
 
     // Create page-specific HTML from template
     let pageHtml = rawTemplate;
@@ -87,6 +88,8 @@ async function prerender() {
         /<meta\s+name=["']robots["'][^>]*>/i,
         '<meta name="robots" content="noindex, follow" />'
       );
+      // Avoid advertising the homepage as the URL of an error page.
+      pageHtml = pageHtml.replace(/\s*<meta\s+property=["']og:url["'][^>]*>/i, "");
       // Clean OG tags for 404
       pageHtml = pageHtml.replace(
         /<meta\s+property=["']og:title["'][^>]*>/i,
@@ -128,6 +131,9 @@ async function prerender() {
       }
 
       // Replace Open Graph Tags
+      const ogType = metaMatches.find((m) => /property=["']og:type["']/i.test(m));
+      if (ogType) pageHtml = pageHtml.replace(/<meta\s+property=["']og:type["'][^>]*>/i, ogType);
+
       const ogTitle = metaMatches.find((m) => /property=["']og:title["']/i.test(m));
       if (ogTitle) pageHtml = pageHtml.replace(/<meta\s+property=["']og:title["'][^>]*>/i, ogTitle);
 
@@ -138,7 +144,16 @@ async function prerender() {
       if (ogUrl) pageHtml = pageHtml.replace(/<meta\s+property=["']og:url["'][^>]*>/i, ogUrl);
 
       const ogImage = metaMatches.find((m) => /property=["']og:image["']/i.test(m));
-      if (ogImage) pageHtml = pageHtml.replace(/<meta\s+property=["']og:image["'][^>]*>/i, ogImage);
+      if (ogImage) {
+        const templateImage = pageHtml.match(/<meta\s+property=["']og:image["'][^>]*>/i)?.[0];
+        const contentOf = (tag) => tag?.match(/\bcontent=["']([^"']*)["']/i)?.[1];
+        if (contentOf(templateImage) !== contentOf(ogImage)) {
+          // Default image dimensions describe only the default social image.
+          // Route-specific images may have different aspect ratios.
+          pageHtml = pageHtml.replace(/\s*<meta\s+property=["']og:image:(?:width|height)["'][^>]*>/gi, "");
+        }
+        pageHtml = pageHtml.replace(/<meta\s+property=["']og:image["'][^>]*>/i, ogImage);
+      }
 
       // Replace Twitter Tags
       const twTitle = metaMatches.find((m) => /name=["']twitter:title["']/i.test(m));
@@ -150,11 +165,6 @@ async function prerender() {
       const twImage = metaMatches.find((m) => /name=["']twitter:image["']/i.test(m));
       if (twImage) pageHtml = pageHtml.replace(/<meta\s+name=["']twitter:image["'][^>]*>/i, twImage);
 
-      // Inject route-specific Schemas before </head>
-      if (schemaMatches.length > 0) {
-        const schemasBlock = schemaMatches.join("\n    ");
-        pageHtml = pageHtml.replace("</head>", `    ${schemasBlock}\n  </head>`);
-      }
     }
 
     // Inject Preload links into <head> for performance

@@ -1,10 +1,5 @@
 import { Helmet } from "react-helmet-async";
-import HeroSection from "../components/home/HeroSection";
-import ClientsSection from "../components/home/ClientsSection";
-import { FAQSection } from "../components/home/FAQSection";
-import { ServicesSection } from "../components/home/ServicesSection";
-import { TestimonialsSection } from "../components/home/TestimonialsSection";
-import { WhyUsSection } from "../components/home/WhyUsSection";
+import HomeLanding from "../components/home/HomeLanding";
 import { faqs } from "../constants/faqs";
 
 export default function Home() {
@@ -82,12 +77,7 @@ export default function Home() {
         </script>
       </Helmet>
 
-      <HeroSection />
-      <ServicesSection />
-      <WhyUsSection />
-      <ClientsSection />
-      <TestimonialsSection />
-      <FAQSection />
+      <HomeLanding />
     </>
   );
 }
