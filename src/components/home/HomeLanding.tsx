@@ -4,6 +4,7 @@ import {
   GraduationCap, ShieldCheck, Workflow, CheckCircle2, GitBranch, Container,
   ChevronDown, Quote, ServerCog,
 } from "lucide-react";
+import AiDemo from "./AiDemo";
 import { clients } from "../../constants/clients";
 import { testimonials } from "../../constants/testimonials";
 import { faqs } from "../../constants/faqs";
@@ -64,7 +65,7 @@ export default function HomeLanding() {
             </p>
             <div className="dm-actions">
               <Link className="dm-button dm-button-primary" to="/contact">Book a consultation <ArrowRight size={19} aria-hidden="true" /></Link>
-              <Link className="dm-button dm-button-outline" to="/case-studies">Explore our work <ArrowUpRight size={18} aria-hidden="true" /></Link>
+              <a className="dm-button dm-button-outline" href="#ai-demo">Try AI demo <ArrowUpRight size={18} aria-hidden="true" /></a>
             </div>
             <ul className="dm-hero-points">
               <li><CheckCircle2 aria-hidden="true" /> Custom-built solutions</li>
@@ -111,6 +112,8 @@ export default function HomeLanding() {
           </div>
         </div>
       </section>
+
+      <AiDemo />
 
       <section className="dm-section dm-services" id="services" aria-labelledby="dm-services-title">
         <div className="dm-shell">

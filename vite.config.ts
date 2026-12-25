@@ -15,6 +15,18 @@ export default defineConfig(({ mode }) => {
         name: 'local-api-handler',
         configureServer(server) {
           server.middlewares.use(async (req, res, next) => {
+            if (req.url?.split('?')[0] === '/api/ai-demo') {
+              try {
+                // @ts-ignore - dynamic import of the Node API handler in dev
+                const handler = (await import('./api/ai-demo.js')).default;
+                return await handler(req, res);
+              } catch {
+                res.statusCode = 500;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ success: false, message: 'Demo unavailable.' }));
+                return;
+              }
+            }
             if (req.url === '/api/contact' && req.method === 'POST') {
               try {
                 // @ts-ignore - dynamic import of api handler in dev server
