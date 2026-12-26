@@ -7,5 +7,10 @@
       "destination": "/about-us",
       "permanent": true
     }
-  ]
+  ],
+  "functions": {
+    "api/voice-agent.js": {
+      "maxDuration": 45
+    }
+  }
 }
