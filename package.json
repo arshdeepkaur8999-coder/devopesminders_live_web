@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build && vite build --ssr src/entry-server.tsx --outDir dist-ssr && node scripts/prerender.js",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test:ai-demo": "node --test scripts/ai-demo.test.js"
+    "test:voice-agent": "node --test scripts/voice-agent.test.js"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.2.4",
