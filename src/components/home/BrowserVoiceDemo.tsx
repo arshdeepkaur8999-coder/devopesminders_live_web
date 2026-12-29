@@ -17,7 +17,7 @@ const INITIAL: BrowserVoiceState = { active: false, phase: "idle", micEnabled: f
 export default function BrowserVoiceDemo({ onUseRealtime }: { onUseRealtime?: () => void }) {
   const [capabilities, setCapabilities] = useState<{canListen: boolean; canSpeak: boolean} | null>(null);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
-  const [selectedVoice, setSelectedVoice] = useState("");
+  const [selectedVoice, setSelectedVoice] = useState("demo-bright");
   const [state, setState] = useState(INITIAL);
   const [notice, setNotice] = useState("");
   const [question, setQuestion] = useState("");
@@ -117,10 +117,12 @@ export default function BrowserVoiceDemo({ onUseRealtime }: { onUseRealtime?: ()
             </div>
             <label className="dm-voice-control-title dm-voice-label" htmlFor="dm-browser-voice">Choose a speaking voice</label>
             <select id="dm-browser-voice" className="dm-voice-select" value={selectedVoice} onChange={(event) => setSelectedVoice(event.target.value)} disabled={sessionActive || !canSpeak}>
-              <option value="">Device default voice</option>
+              <option value="demo-bright">Demo voice 1 (built-in)</option>
+              <option value="demo-deep">Demo voice 2 (built-in)</option>
+              <option value="system-default">Device default voice</option>
               {voices.map((voice) => <option key={voice.voiceURI} value={voice.voiceURI}>{voice.name} ({voice.lang})</option>)}
             </select>
-            <p className="dm-voice-help">Available voices depend on your browser and device. Change the voice before starting a new demo.</p>
+            <p className="dm-voice-help">Two built-in demo voices work without system speech synthesis. Your device may offer additional voices.</p>
             {!sessionActive ? <div className="dm-voice-actions">
               <button type="button" className="dm-voice-primary" disabled={!ready || !canListen} onClick={() => start(true)}><Mic size={18} aria-hidden="true" /> Start voice demo</button>
               <button type="button" className="dm-voice-secondary" disabled={!ready} onClick={() => start(false)}><MessageCircle size={18} aria-hidden="true" /> Start with typing</button>
@@ -131,7 +133,7 @@ export default function BrowserVoiceDemo({ onUseRealtime }: { onUseRealtime?: ()
               </div>
               <button type="button" className="dm-voice-secondary dm-voice-play" onClick={() => controller.current?.replay()} disabled={!canSpeak || !state.canReplay || speaking}><Volume2 size={18} aria-hidden="true" /> Replay answer</button>
             </>}
-            <p className="dm-voice-privacy">Browser voice demo: answers use a local company knowledge guide, not a live generative model. Your browser may send microphone audio to its speech recognition service. Please do not share sensitive information.</p>
+            <p className="dm-voice-privacy">Browser voice demo: company-guide answers use cached synthetic speech or your selected system voice, not a live generative model. Your browser may send microphone audio to its speech recognition service. Please do not share sensitive information.</p>
           </div>
           <div className="dm-voice-conversation">
             <div className="dm-voice-conversation-head"><MessageCircle size={21} aria-hidden="true" /><h3>Live conversation</h3></div>

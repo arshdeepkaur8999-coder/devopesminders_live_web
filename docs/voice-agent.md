@@ -45,3 +45,12 @@ When Realtime is unavailable, visitors see a clearly labeled browser voice demo.
 On a secure deployment, test microphone permission, recognized questions, audio playback, selected device voices, typed/question examples, mute, replay, and ending the demo. If microphone recognition is not supported or fails, type a question to hear a voice answer. If synthesis is unavailable, the transcript remains accessible. The assistant pauses recognition during playback, resumes listening after the response, and stops both on end or page departure.
 
 `npm run test:browser-voice` exercises the company knowledge guide and recognition-to-answer-to-synthesis controller with mocked browser APIs. These checks do not prove physical microphone/audio playback compatibility on every device. A real browser microphone test is still required.
+
+ 
+### Reliable built-in audio playback
+
+The browser demo defaults to two built-in synthetic voice banks (Demo voice 1 and Demo voice 2). These are MP3 audio caches synthesized offline from the complete set of company-guide responses using FFmpeg's Flite filter. Each question selects the matching audio segment and displays the identical transcript; microphone recognition remains turn-based. This avoids the previous failure on browsers with no installed system speech voices. Device voices remain optional; if a device voice fails, the controller tries the built-in voice. No paid voice API is involved.
+
+When updating the bounded knowledge guide, update the enumerated answer texts, regenerate `public/voice-demo/demo-bright.mp3`, `public/voice-demo/demo-deep.mp3` and the matching `browserVoiceAudio.js` clip index with `python scripts/build-browser-voice-audio.py` (requires Python and FFmpeg with libflite and libmp3lame), and retest response coverage. The cached voices are intentionally a limited demonstration, not on-demand synthesis for arbitrary text.
+
+The private preview's two audio banks were tested in a real browser: media playback advanced for the company introduction and for a cloud-service question in the second voice. Physical microphone recognition on the site owner's device still needs confirmation.

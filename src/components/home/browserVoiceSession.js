@@ -1,15 +1,19 @@
 import { answerCompanyQuestion } from "./browserVoiceKnowledge.js";
+import { BUNDLED_VOICES } from "./browserVoiceAudio.js";
+
+const DEFAULT_VOICE = "demo-bright";
+const hasSystemSpeech = (scope) => Boolean(scope.speechSynthesis && scope.SpeechSynthesisUtterance);
 
 export function getBrowserVoiceCapabilities(scope = globalThis) {
   return {
     canListen: scope.isSecureContext !== false && Boolean(scope.SpeechRecognition || scope.webkitSpeechRecognition),
-    canSpeak: Boolean(scope.speechSynthesis && scope.SpeechSynthesisUtterance),
+    canSpeak: typeof scope.Audio === "function" || hasSystemSpeech(scope),
   };
 }
 
 const DEFAULT_LIMIT = 105;
 export function createBrowserVoiceSession({ scope = globalThis, onState, onTurn, onNotice, duration = DEFAULT_LIMIT }) {
-  let active = false, phase = "idle", micEnabled = false, recognition = null, utterance = null;
+  let active = false, phase = "idle", micEnabled = false, recognition = null, utterance = null, media = null;
   let interval = null, deadline = 0, language = "en-US", voiceURI = "", previousTopic = null, lastAnswer = "";
   let disposed = false, remaining = 0;
   const capabilities = getBrowserVoiceCapabilities(scope);
@@ -25,6 +29,12 @@ export function createBrowserVoiceSession({ scope = globalThis, onState, onTurn,
     try { current.abort(); } catch { /* Already stopped. */ }
   }
   function cancelSpeech() {
+    const playing = media;
+    media = null;
+    if (playing) {
+      playing.onended = playing.onerror = playing.ontimeupdate = playing.onloadedmetadata = null;
+      try { playing.pause(); playing.remove?.(); } catch { /* Already stopped. */ }
+    }
     const current = utterance;
     utterance = null;
     if (!current) return;
@@ -44,7 +54,7 @@ export function createBrowserVoiceSession({ scope = globalThis, onState, onTurn,
     publish();
   }
   function listen() {
-    if (!active || !micEnabled || utterance || recognition) return;
+    if (!active || !micEnabled || utterance || media || recognition) return;
     if (!capabilities.canListen) { micEnabled = false; setPhase("ready"); return; }
     notice("");
     const Recognition = scope.SpeechRecognition || scope.webkitSpeechRecognition;
@@ -93,11 +103,49 @@ export function createBrowserVoiceSession({ scope = globalThis, onState, onTurn,
       notice("Microphone could not start. You can type a question instead.");
     }
   }
+  function playBundled(text, requestedVoice) {
+    if (!active || typeof scope.Audio !== "function") return false;
+    const entry = BUNDLED_VOICES[requestedVoice] || BUNDLED_VOICES[DEFAULT_VOICE];
+    const clip = entry?.clips?.[text];
+    if (!clip) return false;
+    try {
+      const audio = new scope.Audio(entry.url);
+      media = audio;
+      audio.preload = "auto";
+      if (scope.document?.body && audio.dataset) { audio.hidden = true; audio.dataset.devopsVoice = "true"; scope.document.body.append(audio); }
+      const [start, end] = clip;
+      const finish = (failed = false) => {
+        if (media !== audio || !active) return;
+        media = null;
+        audio.onended = audio.onerror = audio.ontimeupdate = audio.onloadedmetadata = null;
+        try { audio.pause(); audio.remove?.(); } catch { /* Already stopped. */ }
+        setPhase("ready");
+        if (failed) { micEnabled = false; publish(); notice("Audio could not play. Check your sound settings and select Replay answer."); }
+        else if (micEnabled) listen();
+      };
+      audio.onerror = () => finish(true);
+      audio.onended = () => finish();
+      audio.ontimeupdate = () => { if (media === audio && audio.currentTime >= end) finish(); };
+      audio.onloadedmetadata = () => { if (media === audio && audio.currentTime < start - 0.1) audio.currentTime = start; };
+      // Setting currentTime before metadata sets the default playback start position.
+      audio.currentTime = start;
+      setPhase("speaking");
+      Promise.resolve(audio.play()).catch(() => finish(true));
+      return true;
+    } catch {
+      const audio = media;
+      media = null;
+      if (audio) { try { audio.pause(); audio.remove?.(); } catch { /* Already stopped. */ } }
+      return false;
+    }
+  }
   function speak(text) {
     if (!active) return;
     stopRecognition();
     cancelSpeech();
-    if (!capabilities.canSpeak) { micEnabled = false; setPhase("ready"); notice("Speech playback is not supported in this browser. You can read the answer."); return; }
+    // Offer two cached offline voices as the reliable default; system voices remain optional.
+    if ((!voiceURI || BUNDLED_VOICES[voiceURI] || !hasSystemSpeech(scope)) && playBundled(text, voiceURI)) return;
+    if (!hasSystemSpeech(scope)) { micEnabled = false; setPhase("ready"); notice("Speech playback is not supported for this answer in this browser. You can read the answer."); return; }
     try {
       const current = new scope.SpeechSynthesisUtterance(text);
       utterance = current;
@@ -109,7 +157,10 @@ export function createBrowserVoiceSession({ scope = globalThis, onState, onTurn,
         if (utterance !== current || !active) return;
         utterance = null;
         setPhase("ready");
-        if (failed) { micEnabled = false; publish(); notice("Audio could not play. Select Replay answer or try another browser."); }
+        if (failed) {
+          if (playBundled(text, DEFAULT_VOICE)) return;
+          micEnabled = false; publish(); notice("Audio could not play. Select Replay answer or try another browser.");
+        }
         else if (micEnabled) listen();
       };
       current.onend = () => finish();
@@ -118,6 +169,7 @@ export function createBrowserVoiceSession({ scope = globalThis, onState, onTurn,
       scope.speechSynthesis.speak(current);
     } catch {
       utterance = null;
+      if (playBundled(text, DEFAULT_VOICE)) return;
       micEnabled = false;
       setPhase("ready");
       notice("Audio could not play. Select Replay answer or try another browser.");
@@ -153,7 +205,7 @@ export function createBrowserVoiceSession({ scope = globalThis, onState, onTurn,
     notice("");
     publish();
     // A button press initiates both session and speech capability checks.
-    if (capabilities.canSpeak) {
+    if (hasSystemSpeech(scope)) {
       try { scope.speechSynthesis.resume(); } catch { /* Playback can be retried via Replay. */ }
     }
     interval = scope.setInterval(() => {

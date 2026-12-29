@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { answerCompanyQuestion } from "../src/components/home/browserVoiceKnowledge.js";
+import { BUNDLED_VOICES } from "../src/components/home/browserVoiceAudio.js";
 import { createBrowserVoiceSession, getBrowserVoiceCapabilities } from "../src/components/home/browserVoiceSession.js";
 
 function fakeBrowser({ recognition = true, synthesis = true } = {}) {
@@ -141,4 +142,58 @@ test("unsupported speech synthesis produces an honest text-only result", () => {
   assert.equal(r.spoken.length, 0);
   assert.match(r.notices.at(-1), /not supported/);
   r.session.end();
+});
+
+ 
+test("bundled audio plays selected voice even without speech synthesis and resumes listening", async () => {
+  const r = rig({synthesis: false});
+  const audios = [];
+  r.scope.Audio = class {
+    constructor(url) { this.src = url; this.currentTime = 0; audios.push(this); }
+    play() { this.played = true; return Promise.resolve(); }
+    pause() { this.paused = true; }
+  };
+  // Create a fresh controller after exposing the media playback capability.
+  const session = createBrowserVoiceSession({scope:r.scope,onState:s=>r.states.push(s),onTurn:t=>r.turns.push(t),onNotice:n=>r.notices.push(n)});
+  assert.equal(getBrowserVoiceCapabilities(r.scope).canSpeak,true);
+  session.start({useMic:true,selectedVoice:"demo-deep"});
+  r.recognizers[0].finish("What is DevOpsMinders?");
+  assert.equal(r.state().phase,"speaking");
+  assert.equal(audios[0].src,"/voice-demo/demo-deep.mp3");
+  assert.equal(audios[0].played,true);
+  audios[0].currentTime=10000;
+  audios[0].ontimeupdate();
+  assert.equal(audios[0].paused,true);
+  assert.equal(r.state().phase,"listening");
+  assert.equal(r.recognizers.length,2);
+  session.end();
+  assert.equal(r.timers.size,0);
+});
+test("bundled audio selects the segment for the actual question", () => {
+  const r=rig({synthesis:false});
+  const audios=[];
+  r.scope.Audio=class {constructor(url){this.src=url;audios.push(this);}play(){return Promise.resolve();}pause(){}};
+  const session=createBrowserVoiceSession({scope:r.scope,onState:s=>r.states.push(s),onTurn:t=>r.turns.push(t),onNotice:n=>r.notices.push(n)});
+  session.start({selectedVoice:"demo-bright"});
+  assert.equal(session.submit("What cloud services do you offer?"),true);
+  assert.equal(audios[0].src,"/voice-demo/demo-bright.mp3");
+  assert.ok(audios[0].currentTime>0);
+  assert.match(r.turns.at(-1).text,/Kubernetes/);
+  session.end();
+});
+
+ 
+test("every company-guide response in the generated catalog has a valid clip in both voices", () => {
+  const prompts = [
+    ["What is DevOpsMinders?"],["Can you make a voice agent?"],["Can you build a RAG chatbot?"],["Can you automate workflows?"],["What cloud services do you offer?"],["Can you build a website?"],["Do you provide training?"],["What AI solutions do you provide?"],
+    ["What does it cost?"],["What does it cost?","voice"],["Where are you located?"],["What is your project delivery process?"],["Hello"],["Thank you"],["Tell me about mushrooms"],[""],
+    ...["voice","rag","automation","cloud","software","training","ai"].map(topic=>["Tell me more",topic])
+  ];
+  for(const bank of Object.values(BUNDLED_VOICES)) {
+    for(const [prompt,topic] of prompts) {
+      const text=answerCompanyQuestion(prompt,topic).text;
+      const clip=bank.clips[text];
+      assert.ok(Array.isArray(clip) && clip[1]>clip[0], "Missing audio for "+text);
+    }
+  }
 });
