@@ -3,7 +3,6 @@ import type { FormEvent } from "react";
 import { Mic, MicOff, PhoneOff, Volume2, MessageCircle, ArrowUpRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import "../../styles/voice-agent.css";
-import BrowserVoiceDemo from "./BrowserVoiceDemo";
 
 const VOICES = [
   { id: "marin", name: "Marin", description: "Warm & natural" },
@@ -62,7 +61,7 @@ function dispose(session: Session, audio: HTMLAudioElement | null) {
 
 export default function VoiceAgent() {
   const [available, setAvailable] = useState<boolean | null>(null);
-  const [preferBrowser, setPreferBrowser] = useState(false);
+  const [availabilityCheck, setAvailabilityCheck] = useState(0);
   const [supported, setSupported] = useState(true);
   const [voice, setVoice] = useState<Voice>("marin");
   const [phase, setPhase] = useState<Phase>("idle");
@@ -84,10 +83,21 @@ export default function VoiceAgent() {
 
   useEffect(() => {
     const controller = new AbortController();
+    void Promise.resolve().then(() => { if (!controller.signal.aborted) setSupported(typeof RTCPeerConnection !== "undefined"); });
+    const timeout = window.setTimeout(() => {
+      if (!controller.signal.aborted) {
+        controller.abort();
+        setAvailable(false);
+      }
+    }, 10000);
     void fetch(ENDPOINT, { signal: controller.signal, cache: "no-store" })
       .then((res) => res.ok ? res.json() : Promise.reject())
-      .then((data) => { if (!controller.signal.aborted) { setSupported(typeof RTCPeerConnection !== "undefined"); setAvailable(data.available === true); } })
-      .catch(() => { if (!controller.signal.aborted) { setSupported(typeof RTCPeerConnection !== "undefined"); setAvailable(false); } });
+      .then((data) => { if (!controller.signal.aborted) setAvailable(data.available === true); })
+      .catch(() => { if (!controller.signal.aborted) setAvailable(false); })
+      .finally(() => window.clearTimeout(timeout));
+    return () => { window.clearTimeout(timeout); controller.abort(); };
+  }, [availabilityCheck]);
+  useEffect(() => {
     function leave() {
       const current = sessionRef.current;
       if (current) dispose(current, audioRef.current);
@@ -95,7 +105,6 @@ export default function VoiceAgent() {
     }
     window.addEventListener("pagehide", leave);
     return () => {
-      controller.abort();
       window.removeEventListener("pagehide", leave);
       leave();
     };
@@ -164,6 +173,8 @@ export default function VoiceAgent() {
         current.stream?.getAudioTracks().forEach((track) => { track.enabled = true; });
         setPhase("listening");
       };
+      // Audio is streamed by WebRTC: a completed response may still be playing.
+      let outputPlaying = false;
       channel.onmessage = (event) => {
         if (!isCurrent()) return;
         let data: { type?: string; item_id?: string; transcript?: string; delta?: string };
@@ -171,6 +182,16 @@ export default function VoiceAgent() {
         const id = data.item_id || "assistant-current";
         switch (data.type) {
           case "input_audio_buffer.speech_started":
+            outputPlaying = false;
+            setPhase("listening");
+            break;
+          case "output_audio_buffer.started":
+            outputPlaying = true;
+            setPhase("responding");
+            break;
+          case "output_audio_buffer.stopped":
+          case "output_audio_buffer.cleared":
+            outputPlaying = false;
             setPhase("listening");
             break;
           case "input_audio_buffer.speech_stopped":
@@ -188,7 +209,7 @@ export default function VoiceAgent() {
             if (typeof data.transcript === "string") addTurn(id, "assistant", data.transcript);
             break;
           case "response.done":
-            setPhase("listening");
+            if (!outputPlaying) setPhase("listening");
             break;
           case "error":
             setNotice("The AI could not process that turn. Please try another question or restart the call.");
@@ -265,9 +286,7 @@ export default function VoiceAgent() {
     } catch { stop("The connection closed. Please start a new call."); }
   }
 
-  // Public visitors can try real microphone input and speech playback without any provider key.
-  if (available === false || !supported || preferBrowser) return <BrowserVoiceDemo onUseRealtime={ready ? () => setPreferBrowser(false) : undefined} />;
-
+  // Never substitute prerecorded Q&A or browser synthesis for a live model.
   const stateLabel = !supported ? "Browser not supported" : available === null ? "Checking availability" :
     available === false ? "Voice service not yet available" : phase === "connecting" ? "Connecting…" :
       phase === "thinking" ? "Thinking…" : phase === "responding" ? "Speaking…" :
@@ -283,7 +302,6 @@ export default function VoiceAgent() {
             <p>Ask about DevOpsMinders, explore our services, or tell us about your project. Hear an AI-generated answer in a natural voice, in real time.</p>
           </div>
           <div className="dm-voice-heading-links">
-            {!active && <button type="button" className="dm-voice-contact dm-voice-mode-switch" onClick={() => setPreferBrowser(true)}>Try browser voice demo <ArrowUpRight size={17} aria-hidden="true" /></button>}
             <Link className="dm-voice-contact" to="/contact">Discuss a custom solution <ArrowUpRight size={17} aria-hidden="true" /></Link>
           </div>
         </div>
@@ -298,6 +316,8 @@ export default function VoiceAgent() {
               {VOICES.map((item) => <button type="button" className="dm-voice-choice" key={item.id} aria-pressed={voice === item.id} disabled={active} onClick={() => setVoice(item.id)}><strong>{item.name}</strong><span>{item.description}</span></button>)}
             </div>
             <p className="dm-voice-help">Voice selection applies to the next call. Each demo lasts up to 1 minute 45 seconds.</p>
+            {available === false && supported && !active && <button type="button" className="dm-voice-secondary dm-voice-play" onClick={() => { setAvailable(null); setNotice(""); setAvailabilityCheck((value) => value + 1); }}>Check live service again</button>}
+            {ready && !canMic && !active && <p className="dm-voice-help">Microphone access is unavailable in this browser. Start with typing to hear a generated answer.</p>}
             {!active ? (
               <div className="dm-voice-actions">
                 <button type="button" className="dm-voice-primary" disabled={!ready || !canMic} onClick={() => void start(true)}><Mic size={18} aria-hidden="true" /> Start voice call</button>
@@ -322,7 +342,7 @@ export default function VoiceAgent() {
                 </div>
               )}
             </div>
-            <div className="dm-voice-feedback" role="status">{notice || (!supported ? "Please use a browser that supports WebRTC." : available === false ? "The voice assistant is not available right now. Contact our team for more information." : connected ? "Speak naturally or type a question below." : "Start a voice session to hear the assistant.")}</div>
+            <div className="dm-voice-feedback" role="status">{notice || (!supported ? "Please use a browser that supports WebRTC." : available === false ? "The live AI service is not connected. No audio will play until it is available. Contact our team or check again." : connected ? "Speak naturally or type a question below." : "Start a voice session to hear the assistant.")}</div>
             <form className="dm-voice-form" onSubmit={submit}>
               <input aria-label="Ask a question" placeholder="Ask about DevOpsMinders…" value={question} maxLength={300} disabled={!connected || busy} onChange={(event) => setQuestion(event.target.value)} />
               <button type="submit" disabled={!connected || busy || !question.trim()} aria-label="Send question">Ask <ArrowUpRight size={16} aria-hidden="true" /></button>
@@ -333,3 +353,4 @@ export default function VoiceAgent() {
     </section>
   );
 }
+

@@ -79,6 +79,11 @@ test("starts a real Realtime call only after quota check and schedules provider 
   assert.equal(session.audio.output.voice, "cedar");
   assert.deepEqual(session.output_modalities, ["audio"]);
   assert.match(session.instructions, /DevOpsMinders/);
+  assert.match(session.instructions, /remember relevant context from earlier turns/);
+  assert.match(session.instructions, /20 and 55 spoken words/);
+  assert.equal(session.audio.input.turn_detection.interrupt_response, true);
+  assert.equal(session.audio.input.turn_detection.create_response, true);
+  assert.equal(session.audio.input.turn_detection.silence_duration_ms, 550);
   assert.equal(calls[2].init.headers["Upstash-Not-Before"], String(Math.floor(TIMESTAMP / 1000) + 120));
   const scheduled = JSON.parse(calls[2].init.body);
   assert.equal(scheduled.action, "expire");
@@ -124,3 +129,4 @@ test("cleanup with scoped token stays available after start switch is disabled",
   assert.equal((await request(disabled.handler, { action: "end", callId: "another-call", token: start.body.endToken })).status, 403);
   assert.equal((await request(disabled.handler, JSON.parse(calls[2].init.body))).status, 200);
 });
+

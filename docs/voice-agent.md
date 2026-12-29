@@ -1,6 +1,6 @@
 # DevOpsMinders real-time voice agent
 
-The homepage Voice Agent is a real, model-generated speech-to-speech conversation using OpenAI Realtime over WebRTC. It replaces the prior sample AI lab. There are three voice choices (Marin, Cedar and Alloy), microphone and typed-question modes, live generated transcripts, mute/end controls and a session countdown. The voice is selected before opening a call. No prerecorded or fixed Q&A answers are used by the generative Realtime mode. If the server is not configured or the browser cannot use WebRTC, the homepage automatically offers the separate browser voice demonstration described below.
+The homepage Voice Agent is a real, model-generated speech-to-speech conversation using OpenAI Realtime over WebRTC. It replaces the prior sample AI lab. There are three voice choices (Marin, Cedar and Alloy), microphone and typed-question modes, live generated transcripts, mute/end controls and a session countdown. The voice is selected before opening a call. No prerecorded or fixed Q&A answers are used by the generative Realtime mode. If the live service is not configured or the browser cannot use WebRTC, the homepage shows the live service's unavailable state and does not play a synthetic sample or substitute a prerecorded answer. The visitor can retry the availability check.
 
 The company grounding instructions are maintained in `api/voice-agent.js`. Update these when public service information changes. Generative models can still make mistakes; verify accuracy with real calls before publication. This is a public, company-information demo only, not a system for confidential documents or business actions.
 
@@ -38,19 +38,6 @@ The endpoint fails closed if the configuration or Redis quota service is missing
 `npm run dev` serves the endpoint via the Vite dev middleware. Without local provider settings the UI is visible but calls are unavailable; localhost cannot receive public delayed callbacks. For live call testing, use an isolated accessible deployment and valid provider settings (never commit a secret).
 
  
-## Browser voice-to-voice demonstration (no provider key required)
+## Previous browser voice demonstration (retained for development only)
 
-When Realtime is unavailable, visitors see a clearly labeled browser voice demo. It uses the Web Speech APIs for speech recognition and text-to-speech. Visitors may speak a question, type it, or select a sample question, and hear a spoken company-specific response. The answer engine is a bounded public-information knowledge guide with intent matching and basic follow-up context, not an LLM. It does not make any generative provider call or use a Google API key. Voice names and recognition support depend on the device/browser. Speech recognition may use the browser vendor's recognition service; don't provide private information. English recognition and responses are supported in this demo.
-
-On a secure deployment, test microphone permission, recognized questions, audio playback, selected device voices, typed/question examples, mute, replay, and ending the demo. If microphone recognition is not supported or fails, type a question to hear a voice answer. If synthesis is unavailable, the transcript remains accessible. The assistant pauses recognition during playback, resumes listening after the response, and stops both on end or page departure.
-
-`npm run test:browser-voice` exercises the company knowledge guide and recognition-to-answer-to-synthesis controller with mocked browser APIs. These checks do not prove physical microphone/audio playback compatibility on every device. A real browser microphone test is still required.
-
- 
-### Reliable built-in audio playback
-
-The browser demo defaults to two built-in synthetic voice banks (Demo voice 1 and Demo voice 2). These are MP3 audio caches synthesized offline from the complete set of company-guide responses using FFmpeg's Flite filter. Each question selects the matching audio segment and displays the identical transcript; microphone recognition remains turn-based. This avoids the previous failure on browsers with no installed system speech voices. Device voices remain optional; if a device voice fails, the controller tries the built-in voice. No paid voice API is involved.
-
-When updating the bounded knowledge guide, update the enumerated answer texts, regenerate `public/voice-demo/demo-bright.mp3`, `public/voice-demo/demo-deep.mp3` and the matching `browserVoiceAudio.js` clip index with `python scripts/build-browser-voice-audio.py` (requires Python and FFmpeg with libflite and libmp3lame), and retest response coverage. The cached voices are intentionally a limited demonstration, not on-demand synthesis for arbitrary text.
-
-The private preview's two audio banks were tested in a real browser: media playback advanced for the company introduction and for a cloud-service question in the second voice. Physical microphone recognition on the site owner's device still needs confirmation.
+The previous offline voice demonstration is no longer presented on the homepage or selectable as a fallback. Its development-only controller and existing tests remain in the source tree for regression history. The live agent uses only dynamically generated Realtime audio when an authorized server-side model connection is configured and available. There is no offline simulated conversation presented as the model. The preview must be verified using actual live audio and microphone input before any production rollout.
