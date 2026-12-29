@@ -2,12 +2,35 @@ import { answerCompanyQuestion } from "./browserVoiceKnowledge.js";
 import { BUNDLED_VOICES } from "./browserVoiceAudio.js";
 
 const DEFAULT_VOICE = "demo-bright";
+const DEFAULT_PLAYBACK_RATE = 1.2;
+function microphoneBlocked(scope) {
+  try {
+    const policy = scope.document?.permissionsPolicy || scope.document?.featurePolicy;
+    return typeof policy?.allowsFeature === "function" && !policy.allowsFeature("microphone");
+  } catch { return false; }
+}
+function microphoneError(error) {
+  switch (error?.name) {
+    case "NotAllowedError": case "PermissionDeniedError":
+      return "Microphone access was denied. Check this site's microphone permission in your browser, then tap Speak again.";
+    case "NotFoundError": case "DevicesNotFoundError":
+      return "No microphone was found. Connect or select a microphone and tap Speak again.";
+    case "NotReadableError": case "TrackStartError":
+      return "The browser could not read your microphone. Check whether another app is using it and try again.";
+    case "SecurityError":
+      return "Microphone access is blocked by the browser or site security settings. You can type your question instead.";
+    default:
+      return "The microphone could not start. Check your device and browser permissions, or type your question.";
+  }
+}
 const hasSystemSpeech = (scope) => Boolean(scope.speechSynthesis && scope.SpeechSynthesisUtterance);
 
 export function getBrowserVoiceCapabilities(scope = globalThis) {
+  const micBlockedByPolicy = microphoneBlocked(scope);
   return {
-    canListen: scope.isSecureContext !== false && Boolean(scope.SpeechRecognition || scope.webkitSpeechRecognition),
+    canListen: !micBlockedByPolicy && scope.isSecureContext !== false && Boolean(scope.SpeechRecognition || scope.webkitSpeechRecognition),
     canSpeak: typeof scope.Audio === "function" || hasSystemSpeech(scope),
+    ...(micBlockedByPolicy ? { micBlockedByPolicy: true } : {}),
   };
 }
 
@@ -15,7 +38,8 @@ const DEFAULT_LIMIT = 105;
 export function createBrowserVoiceSession({ scope = globalThis, onState, onTurn, onNotice, duration = DEFAULT_LIMIT }) {
   let active = false, phase = "idle", micEnabled = false, recognition = null, utterance = null, media = null;
   let interval = null, deadline = 0, language = "en-US", voiceURI = "", previousTopic = null, lastAnswer = "";
-  let disposed = false, remaining = 0;
+  let disposed = false, remaining = 0, playbackRate = DEFAULT_PLAYBACK_RATE;
+  let micAttempt = 0, permissionPending = false;
   const capabilities = getBrowserVoiceCapabilities(scope);
   const state = () => ({ active, phase, micEnabled, remaining, canReplay: Boolean(lastAnswer) });
   function publish() { if (!disposed) onState(state()); }
@@ -41,6 +65,34 @@ export function createBrowserVoiceSession({ scope = globalThis, onState, onTurn,
     current.onend = current.onerror = null;
     try { scope.speechSynthesis.cancel(); } catch { /* Already stopped. */ }
   }
+  function cancelMicRequest() { micAttempt++; permissionPending = false; }
+  function requestMic() {
+    if (!active || !micEnabled) return;
+    const devices = scope.navigator?.mediaDevices;
+    // Some recognition implementations request permission themselves.
+    if (typeof devices?.getUserMedia !== "function") { listen(); return; }
+    const attempt = ++micAttempt;
+    permissionPending = true;
+    if (!media && !utterance) setPhase("requesting");
+    notice("Allow microphone access when your browser asks.");
+    const fail = (error) => {
+      if (attempt !== micAttempt || !active) return;
+      permissionPending = false;
+      micEnabled = false;
+      if (!media && !utterance) setPhase("ready"); else publish();
+      notice(microphoneError(error));
+    };
+    try {
+      Promise.resolve(devices.getUserMedia({ audio: true, video: false })).then((stream) => {
+        // Release the permission-check stream immediately; recognition manages its own input.
+        for (const track of stream.getTracks()) track.stop();
+        if (attempt !== micAttempt || !active || !micEnabled) return;
+        permissionPending = false;
+        notice("");
+        listen();
+      }).catch(fail);
+    } catch (error) { fail(error); }
+  }
   function end(message = "Demo ended. Start a new conversation whenever you like.") {
     active = false;
     micEnabled = false;
@@ -48,13 +100,14 @@ export function createBrowserVoiceSession({ scope = globalThis, onState, onTurn,
     remaining = 0;
     if (interval !== null) scope.clearInterval(interval);
     interval = null;
+    cancelMicRequest();
     stopRecognition();
     cancelSpeech();
     notice(message);
     publish();
   }
   function listen() {
-    if (!active || !micEnabled || utterance || media || recognition) return;
+    if (!active || !micEnabled || permissionPending || utterance || media || recognition) return;
     if (!capabilities.canListen) { micEnabled = false; setPhase("ready"); return; }
     notice("");
     const Recognition = scope.SpeechRecognition || scope.webkitSpeechRecognition;
@@ -80,7 +133,10 @@ export function createBrowserVoiceSession({ scope = globalThis, onState, onTurn,
         stopRecognition();
         micEnabled = false;
         setPhase("ready");
-        if (event.error === "not-allowed" || event.error === "service-not-allowed") notice("Microphone access is unavailable. Allow it and try again, or type your question.");
+        if (event.error === "not-allowed") notice("Microphone access is denied or blocked. Check this site's microphone permission and tap Speak again.");
+        else if (event.error === "service-not-allowed") notice("The browser's speech recognition service is unavailable even if microphone access is allowed. Try a supported browser or type your question.");
+        else if (event.error === "audio-capture") notice("No microphone audio could be captured. Check your selected input device and tap Speak again.");
+        else if (event.error === "network") notice("The speech recognition service could not connect. Check your network or type a question.");
         else if (event.error === "no-speech") notice("No speech detected. Tap Speak to try again or type a question.");
         else notice("Speech recognition could not complete. Tap Speak to retry or type your question.");
       };
@@ -112,6 +168,8 @@ export function createBrowserVoiceSession({ scope = globalThis, onState, onTurn,
       const audio = new scope.Audio(entry.url);
       media = audio;
       audio.preload = "auto";
+      audio.playbackRate = playbackRate;
+      if ("preservesPitch" in audio) audio.preservesPitch = true;
       if (scope.document?.body && audio.dataset) { audio.hidden = true; audio.dataset.devopsVoice = "true"; scope.document.body.append(audio); }
       const [start, end] = clip;
       const finish = (failed = false) => {
@@ -119,8 +177,8 @@ export function createBrowserVoiceSession({ scope = globalThis, onState, onTurn,
         media = null;
         audio.onended = audio.onerror = audio.ontimeupdate = audio.onloadedmetadata = null;
         try { audio.pause(); audio.remove?.(); } catch { /* Already stopped. */ }
-        setPhase("ready");
-        if (failed) { micEnabled = false; publish(); notice("Audio could not play. Check your sound settings and select Replay answer."); }
+        setPhase(permissionPending ? "requesting" : "ready");
+        if (failed) { cancelMicRequest(); micEnabled = false; setPhase("ready"); notice("Audio could not play. Check your sound settings and select Replay answer."); }
         else if (micEnabled) listen();
       };
       audio.onerror = () => finish(true);
@@ -152,13 +210,14 @@ export function createBrowserVoiceSession({ scope = globalThis, onState, onTurn,
       const selected = scope.speechSynthesis.getVoices().find((voice) => voice.voiceURI === voiceURI);
       if (selected) { current.voice = selected; current.lang = selected.lang; }
       else current.lang = language;
-      current.rate = 0.97;
+      current.rate = playbackRate;
       const finish = (failed = false) => {
         if (utterance !== current || !active) return;
         utterance = null;
-        setPhase("ready");
+        setPhase(permissionPending ? "requesting" : "ready");
         if (failed) {
           if (playBundled(text, DEFAULT_VOICE)) return;
+          cancelMicRequest();
           micEnabled = false; publish(); notice("Audio could not play. Select Replay answer or try another browser.");
         }
         else if (micEnabled) listen();
@@ -179,6 +238,7 @@ export function createBrowserVoiceSession({ scope = globalThis, onState, onTurn,
     if (!active || phase === "speaking") return false;
     const text = String(input ?? "").trim().slice(0, 300);
     if (!text) return false;
+    if (permissionPending) { cancelMicRequest(); micEnabled = false; }
     stopRecognition();
     notice("");
     const result = answerCompanyQuestion(text, previousTopic);
@@ -191,7 +251,7 @@ export function createBrowserVoiceSession({ scope = globalThis, onState, onTurn,
     speak(lastAnswer);
     return true;
   }
-  function start({ useMic = false, selectedVoice = "", locale = "en-US" } = {}) {
+  function start({ useMic = false, selectedVoice = "", locale = "en-US", rate = DEFAULT_PLAYBACK_RATE } = {}) {
     if (disposed || active) return false;
     active = true;
     phase = "ready";
@@ -200,6 +260,7 @@ export function createBrowserVoiceSession({ scope = globalThis, onState, onTurn,
     lastAnswer = "";
     language = /^en(?:-|$)/i.test(locale) ? locale : "en-US";
     voiceURI = selectedVoice;
+    playbackRate = Number.isFinite(rate) ? Math.min(1.4, Math.max(0.85, rate)) : DEFAULT_PLAYBACK_RATE;
     remaining = duration;
     deadline = Date.now() + duration * 1000;
     notice("");
@@ -214,18 +275,18 @@ export function createBrowserVoiceSession({ scope = globalThis, onState, onTurn,
       if (!remaining) end("Demo time is up. Start a new conversation or contact our team.");
       else publish();
     }, 250);
-    if (micEnabled) listen();
-    else if (useMic) notice("Speech recognition is unavailable in this browser. Type a question instead.");
+    if (micEnabled) requestMic();
+    else if (useMic) notice(capabilities.micBlockedByPolicy ? "Microphone access is blocked in this embedded view. Open the demo in its own tab or type a question." : "Speech recognition is unavailable in this browser. Type a question instead.");
     return true;
   }
   function toggleMic() {
     if (!active || !capabilities.canListen) return;
     micEnabled = !micEnabled;
-    if (!micEnabled) { stopRecognition(); if (phase !== "speaking") setPhase("ready"); else publish(); }
-    else { publish(); if (phase !== "speaking") listen(); }
+    if (!micEnabled) { cancelMicRequest(); stopRecognition(); notice(""); if (phase !== "speaking") setPhase("ready"); else publish(); }
+    else { publish(); requestMic(); }
   }
   function replay() {
-    if (!active || !lastAnswer || phase === "speaking") return;
+    if (!active || !lastAnswer || phase === "speaking" || permissionPending) return;
     notice("");
     speak(lastAnswer);
   }
@@ -235,3 +296,4 @@ export function createBrowserVoiceSession({ scope = globalThis, onState, onTurn,
   }
   return { start, submit, toggleMic, replay, end, dispose };
 }
+

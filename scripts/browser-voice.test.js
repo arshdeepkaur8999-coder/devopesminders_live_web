@@ -197,3 +197,77 @@ test("every company-guide response in the generated catalog has a valid clip in 
     }
   }
 });
+
+
+test("permission policy is detected instead of prompting a blocked embedded microphone", () => {
+  const r = fakeBrowser();
+  r.scope.document = {permissionsPolicy:{allowsFeature: feature => feature !== "microphone"}};
+  assert.deepEqual(getBrowserVoiceCapabilities(r.scope), {canListen:false, canSpeak:true, micBlockedByPolicy:true});
+});
+test("Speak explicitly requests microphone permission and releases the permission-check stream", async () => {
+  const r = rig();
+  let release = 0, requested = 0;
+  r.scope.navigator = {mediaDevices:{getUserMedia: async options => {
+    assert.deepEqual(options,{audio:true,video:false});
+    requested++;
+    return {getTracks: () => [{stop: () => release++}]};
+  }}};
+  r.session.start({useMic:true,selectedVoice:"test-en-US"});
+  assert.equal(r.state().phase,"requesting");
+  assert.equal(r.recognizers.length,0);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requested,1);
+  assert.equal(release,1);
+  assert.equal(r.state().phase,"listening");
+  r.recognizers[0].finish("What is DevOpsMinders?");
+  assert.equal(r.spoken[0].rate,1.2);
+  r.spoken[0].onend();
+  assert.equal(requested,1); // Hands-free listening must not repeatedly prompt.
+  assert.equal(r.recognizers.length,2);
+  r.session.end();
+});
+test("permission denial leaves a retryable Speak button and distinct recognition service error", async () => {
+  const r=rig();
+  let denied=true;
+  r.scope.navigator={mediaDevices:{getUserMedia:async()=>{
+    if(denied) throw Object.assign(new Error("denied"),{name:"NotAllowedError"});
+    return {getTracks:()=>[]};
+  }}};
+  r.session.start({useMic:true});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(r.state().phase,"ready");
+  assert.equal(r.state().micEnabled,false);
+  assert.match(r.notices.at(-1),/Microphone access was denied/);
+  denied=false;
+  r.session.toggleMic();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(r.state().phase,"listening");
+  r.recognizers[0].onerror({error:"service-not-allowed"});
+  assert.match(r.notices.at(-1),/speech recognition service is unavailable/);
+  assert.equal(r.state().micEnabled,false);
+  r.session.end();
+});
+test("canceling permission request prevents stale microphone activation", async () => {
+  const r=rig();
+  let grant, released=0;
+  r.scope.navigator={mediaDevices:{getUserMedia:()=>new Promise(resolve=>grant=resolve)}};
+  r.session.start({useMic:true});
+  r.session.toggleMic();
+  assert.equal(r.state().phase,"ready");
+  grant({getTracks:()=>[{stop:()=>released++}]});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(released,1);
+  assert.equal(r.recognizers.length,0);
+  assert.equal(r.state().micEnabled,false);
+  r.session.end();
+});
+test("selected faster playback speed also applies to built-in audio", () => {
+  const r=rig({synthesis:false});
+  let media;
+  r.scope.Audio=class {constructor(){media=this;this.preservesPitch=false;}play(){return Promise.resolve();}pause(){}};
+  r.session.start({rate:1.35,selectedVoice:"demo-bright"});
+  r.session.submit("What is DevOpsMinders?");
+  assert.equal(media.playbackRate,1.35);
+  assert.equal(media.preservesPitch,true);
+  r.session.end();
+});
