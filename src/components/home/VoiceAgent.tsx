@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { Mic, MicOff, PhoneOff, Volume2, MessageCircle, ArrowUpRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import "../../styles/voice-agent.css";
+import BrowserVoiceDemo from "./BrowserVoiceDemo";
 
 const VOICES = [
   { id: "marin", name: "Marin", description: "Warm & natural" },
@@ -61,6 +62,7 @@ function dispose(session: Session, audio: HTMLAudioElement | null) {
 
 export default function VoiceAgent() {
   const [available, setAvailable] = useState<boolean | null>(null);
+  const [preferBrowser, setPreferBrowser] = useState(false);
   const [supported, setSupported] = useState(true);
   const [voice, setVoice] = useState<Voice>("marin");
   const [phase, setPhase] = useState<Phase>("idle");
@@ -263,6 +265,9 @@ export default function VoiceAgent() {
     } catch { stop("The connection closed. Please start a new call."); }
   }
 
+  // Public visitors can try real microphone input and speech playback without any provider key.
+  if (available === false || !supported || preferBrowser) return <BrowserVoiceDemo onUseRealtime={ready ? () => setPreferBrowser(false) : undefined} />;
+
   const stateLabel = !supported ? "Browser not supported" : available === null ? "Checking availability" :
     available === false ? "Voice service not yet available" : phase === "connecting" ? "Connecting…" :
       phase === "thinking" ? "Thinking…" : phase === "responding" ? "Speaking…" :
@@ -277,7 +282,10 @@ export default function VoiceAgent() {
             <h2 id="voice-agent-title">Meet your AI voice assistant.</h2>
             <p>Ask about DevOpsMinders, explore our services, or tell us about your project. Hear an AI-generated answer in a natural voice, in real time.</p>
           </div>
-          <Link className="dm-voice-contact" to="/contact">Discuss a custom solution <ArrowUpRight size={17} aria-hidden="true" /></Link>
+          <div className="dm-voice-heading-links">
+            {!active && <button type="button" className="dm-voice-contact dm-voice-mode-switch" onClick={() => setPreferBrowser(true)}>Try browser voice demo <ArrowUpRight size={17} aria-hidden="true" /></button>}
+            <Link className="dm-voice-contact" to="/contact">Discuss a custom solution <ArrowUpRight size={17} aria-hidden="true" /></Link>
+          </div>
         </div>
         <div className="dm-voice-grid">
           <div className="dm-voice-controls">

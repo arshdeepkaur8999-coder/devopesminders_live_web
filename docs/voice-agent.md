@@ -1,6 +1,6 @@
 # DevOpsMinders real-time voice agent
 
-The homepage Voice Agent is a real, model-generated speech-to-speech conversation using OpenAI Realtime over WebRTC. It replaces the prior sample AI lab. There are three voice choices (Marin, Cedar and Alloy), microphone and typed-question modes, live generated transcripts, mute/end controls and a session countdown. The voice is selected before opening a call. No prerecorded or fixed Q&A answers are used.
+The homepage Voice Agent is a real, model-generated speech-to-speech conversation using OpenAI Realtime over WebRTC. It replaces the prior sample AI lab. There are three voice choices (Marin, Cedar and Alloy), microphone and typed-question modes, live generated transcripts, mute/end controls and a session countdown. The voice is selected before opening a call. No prerecorded or fixed Q&A answers are used by the generative Realtime mode. If the server is not configured or the browser cannot use WebRTC, the homepage automatically offers the separate browser voice demonstration described below.
 
 The company grounding instructions are maintained in `api/voice-agent.js`. Update these when public service information changes. Generative models can still make mistakes; verify accuracy with real calls before publication. This is a public, company-information demo only, not a system for confidential documents or business actions.
 
@@ -36,3 +36,12 @@ The endpoint fails closed if the configuration or Redis quota service is missing
 ## Local preview
 
 `npm run dev` serves the endpoint via the Vite dev middleware. Without local provider settings the UI is visible but calls are unavailable; localhost cannot receive public delayed callbacks. For live call testing, use an isolated accessible deployment and valid provider settings (never commit a secret).
+
+ 
+## Browser voice-to-voice demonstration (no provider key required)
+
+When Realtime is unavailable, visitors see a clearly labeled browser voice demo. It uses the Web Speech APIs for speech recognition and text-to-speech. Visitors may speak a question, type it, or select a sample question, and hear a spoken company-specific response. The answer engine is a bounded public-information knowledge guide with intent matching and basic follow-up context, not an LLM. It does not make any generative provider call or use a Google API key. Voice names and recognition support depend on the device/browser. Speech recognition may use the browser vendor's recognition service; don't provide private information. English recognition and responses are supported in this demo.
+
+On a secure deployment, test microphone permission, recognized questions, audio playback, selected device voices, typed/question examples, mute, replay, and ending the demo. If microphone recognition is not supported or fails, type a question to hear a voice answer. If synthesis is unavailable, the transcript remains accessible. The assistant pauses recognition during playback, resumes listening after the response, and stops both on end or page departure.
+
+`npm run test:browser-voice` exercises the company knowledge guide and recognition-to-answer-to-synthesis controller with mocked browser APIs. These checks do not prove physical microphone/audio playback compatibility on every device. A real browser microphone test is still required.
